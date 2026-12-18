@@ -1,7 +1,7 @@
 """Train the orientation CNN from scratch on calibration takes and test on a held-out take.
 
     python train_cnn.py --train C1 --test C3
-If you only have one take, omit --test: the last 25% of every pose block is held out (weaker test).
+If you only have one take, omit --test: the last 30% of every pose block is held out (weaker test).
 """
 import argparse, os, json
 import numpy as np, torch, torch.nn as nn
@@ -46,13 +46,20 @@ def main():
     ap.add_argument("--extra", nargs="*", default=[], help="takes whose weak.npz crops are added to TRAINING only (tuning take)")
     ap.add_argument("--epochs", type=int, default=25)
     ap.add_argument("--out", default="results")
+    ap.add_argument("--model-out", help="checkpoint path (default: model.pt, or OUT/model.pt for cross-take tests)")
     a = ap.parse_args()
+    if set(a.test) & set(a.train + a.extra):
+        ap.error("Test takes must be disjoint from training and weak-label takes")
+    if a.epochs < 1:
+        ap.error("Use at least one training epoch")
+    checkpoint = a.model_out or (os.path.join(a.out, "model.pt") if a.test else "model.pt")
+    os.makedirs(os.path.dirname(os.path.abspath(checkpoint)), exist_ok=True)
     os.makedirs(a.out, exist_ok=True)
     torch.manual_seed(0); np.random.seed(0)
     if a.test:
         Xtr, ytr = load(a.root, a.train, a.name)
         Xte, yte = load(a.root, a.test, a.name)
-        print("TEST SET = whole other take(s): " + " ".join(a.test) + "  (never seen: different seats/clothes/camera position)")
+        print("TEST SET = whole other take(s): " + " ".join(a.test) + "  (excluded from training)")
     else:   # weaker test: last 30% of every pose segment (time-split inside the training takes)
         X, y, m = load(a.root, a.train, a.name, split=True)
         Xtr, ytr, Xte, yte = X[m == 0], y[m == 0], X[m == 1], y[m == 1]
@@ -92,9 +99,11 @@ def main():
     cm = confusion_matrix(yte, pred, labels=range(5))
     rep = classification_report(yte, pred, labels=range(5), target_names=CLASSES, zero_division=0)
     print("TEST accuracy", acc); print(rep)
-    torch.save(net.state_dict(), "model.pt")
-    open(os.path.join(a.out, "cnn_report.txt"), "w").write(f"test accuracy {acc:.4f}\n\n{rep}\nconfusion matrix (rows=true)\n{cm}\n")
-    json.dump({"test_acc": acc, "val_acc": float(best), "n_train": len(Xtr), "n_test": len(Xte)}, open(os.path.join(a.out, "cnn_summary.json"), "w"))
+    torch.save(net.state_dict(), checkpoint)
+    print("Checkpoint:", checkpoint)
+    split = "whole take" if a.test else "within take, last 30% of each segment"
+    open(os.path.join(a.out, "cnn_report.txt"), "w").write(f"{split} | train {a.train} | extra {a.extra} | test {a.test or a.train}\ntest accuracy {acc:.4f}\n\n{rep}\nconfusion matrix (rows=true)\n{cm}\n")
+    json.dump({"split": split, "train": a.train, "extra": a.extra, "test": a.test or a.train, "test_acc": acc, "val_acc": float(best), "n_train": len(Xtr), "n_test": len(Xte)}, open(os.path.join(a.out, "cnn_summary.json"), "w"))
     fig, ax = plt.subplots(figsize=(5, 4.5))
     ax.imshow(cm, cmap="Blues")
     for i in range(5):

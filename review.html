@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exam review • CS-272</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f5f6;color:#142935;font:15px/1.5 system-ui;margin:0}main{max-width:1280px;margin:auto;padding:3vw}header,.tools,.cards{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header{justify-content:space-between}h1{font-size:clamp(25px,4vw,40px);letter-spacing:-.04em;margin:6px 0 18px}small,b,summary{font-weight:650}small{font-size:12px;letter-spacing:.09em;color:#006a63}
+.tools{background:white;border:1px solid #d9e1e4;padding:14px;border-radius:12px;margin-bottom:18px}
+label{font-size:13px;display:grid;gap:5px}input{max-width:224px}input[type=number]{width:95px}
+input,select,button,::file-selector-button{font:inherit}select,input[type=number],::file-selector-button{padding:6px;border:1px solid #c4d1d5;border-radius:6px;background:#f7fafb;color:#142935}
+section{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(270px,1fr);gap:20px}video{width:100%;display:block;aspect-ratio:16/9;background:#0e1c26;border-radius:12px 12px 0 0}
+#live{background:#152938;color:#a6ece3;padding:16px;border-radius:0 0 12px 12px;font-variant-numeric:tabular-nums}
+aside{background:white;border:1px solid #d9e1e4;border-radius:12px;padding:14px}#list{overflow:auto;max-height:460px;margin-top:14px}button{display:block;width:100%;cursor:pointer;text-align:left;background:white;border:0;padding:12px;border-top:1px solid #dde5e7;color:#132834}button:hover{background:#eef8f7}button.active{background:#fff2d4;border-left:4px solid #bb7013}
+.cards{margin-top:14px;gap:10px}.cards div{flex:1;min-width:112px;background:white;padding:14px;border-radius:10px;font-size:13px}.cards strong{display:block;font-size:24px}
+p{color:#445b67;font-size:14px}#error{color:#923b27}summary{cursor:pointer}@media(max-width:850px){section{grid-template-columns:1fr}}
+</style>
+<main>
+<header><div><small>CS-272 &nbsp; / &nbsp; BEHAVIOUR MONITORING</small><h1>Exam session review</h1></div><small>OFFLINE &nbsp; • &nbsp; TWO SEATS</small></header>
+<div class="tools">
+<label>Aligned video.mp4<input id="videoFile" type="file" accept="video/*"></label>
+<label>Flag intervals (.csv)<input id="alerts" type="file" accept=".csv"></label>
+<label>Optional gt_corrected.csv<input id="truth" type="file" accept=".csv"></label>
+<label>Clap time (s)<input id="offset" type="number" step=".01" value="0"></label>
+</div>
+<p id="error" role="alert"></p>
+<section>
+<div><video id="video" controls playsinline></video><div id="live" aria-live="off">Select the aligned video for this take.</div>
+<div id="stats" class="cards"></div><p id="note"></p></div>
+<aside><b id="total">Review queue</b><br>
+<select id="mode" aria-label="Filter intervals"><option value="all">All intervals</option><option value="short">Exploratory filter</option></select>
+<div id="list"></div></aside>
+</section>
+<details><summary>How to interpret the queue</summary>
+<p>Use the aligned, unannotated recording and its clap time. Select any interval to start two seconds before it. Times are relative to the clap. A movement cue needs human review. It cannot establish intent.</p>
+<p>The exploratory filter drops intervals under three seconds and those explained by shared motion alone. It does not run the CNN or HMM. Labels are used only for the optional comparison. The original metric allows one second early, two seconds late and either participant in a reach. For stricter actor matching, see the Python report.</p></details>
+</main>
+<script>
+"use strict";
+function parseCSV(source, events=false) {
+  const lines=source.trim().replace(/^\uFEFF/,'').split(/\r?\n/);
+  const header=lines.shift().trim();
+  if(!header.startsWith(events?'seat,kind,target,t0,t1':'seat,start_s,end_s,reason'))
+    throw Error(events?'Choose gt_corrected.csv':'Choose the flags CSV');
+  return lines.filter(s=>s.trim()).map(line=>{
+    const [seat,b,c,...tail]=line.split(',');
+    const row=events ? {seat:+seat,kind:b,target:+c,start:+tail[0],end:+tail[1]} :
+      {seat:+seat,start:+b,end:+c,reason:tail.join(',').replace(/^"|"$/g,'').replace(/ for [\d.]+ s$/,'')};
+    if(![1,2].includes(row.seat)||!Number.isFinite(row.start)||!Number.isFinite(row.end)||row.end<=row.start)
+      throw Error('Invalid time or seat in CSV');
+    return row;
+  });
+}
+function shared(f){return /between desks|shared gap|shared desk/i.test(f.reason)}
+function shortlist(flags){return flags.filter(f=>!shared(f)&&f.end-f.start>=3-1e-6)}
+function matches(f,e,pad=true){
+  return e.kind!=='I' && (f.seat===e.seat || (e.kind==='R'&&f.seat===e.target)) &&
+    f.start<=e.end+(pad?2:0) && f.end>=e.start-(pad?1:0);
+}
+function measure(flags,events){
+  const positives=events.filter(e=>e.kind!=='I');
+  const hits=positives.filter(e=>flags.some(f=>matches(f,e))).length;
+  const good=flags.filter(f=>positives.some(e=>matches(f,e))).length;
+  return {hits,total:positives.length,good,falseFlags:flags.length-good,
+          precision:flags.length?(100*good/flags.length).toFixed(1)+'%':'n/a'};
+}
+const get=id=>document.getElementById(id), player=get('video'), data=/*DATA*/null;
+let flags=[], events=null, visible=[], url;
+function tick(){
+  const t=player.currentTime-Number(get('offset').value), active=[];
+  visible.forEach((f,i)=>{
+    const on=t>=f.start && t<=f.end;
+    get('list').children[i].classList.toggle('active',on);
+    if(on)active.push((shared(f)?'Shared area':'Seat '+f.seat)+' · '+f.reason+' · '+(t-f.start).toFixed(1)+' s');
+  });
+  get('live').textContent=player.readyState?t.toFixed(1)+' s   /   '+(active.join('   |   ')||'No active alert'):'Select the aligned video for this take.';
+}
+function update(){
+  const filter=get('mode').value==='short';
+  visible=(filter?shortlist(flags):flags.slice()).sort((a,b)=>a.start-b.start);
+  get('total').textContent='Review queue  ·  '+visible.length+' of '+flags.length;
+  get('list').replaceChildren();
+  for(const f of visible){
+    const btn=document.createElement('button'), title=document.createElement('b');
+    title.textContent=(shared(f)?'Shared area':'Seat '+f.seat)+'    /    '+f.start.toFixed(1)+' – '+f.end.toFixed(1)+' s';
+    btn.append(title,document.createElement('br'),f.reason);
+    btn.onclick=()=>{
+      if(!player.readyState){get('error').textContent='Choose a playable recording first.';return}
+      player.currentTime=Math.max(0,f.start+Number(get('offset').value)-2);
+      player.play().catch(e=>get('error').textContent=e.message);
+    };
+    get('list').append(btn);
+  }
+  get('stats').replaceChildren();
+  if(events){
+    const m=measure(visible,events);
+    for(const [label,value] of [['Events found',m.hits+' / '+m.total],['Flag precision',m.precision],['False flags',m.falseFlags]]){
+      const card=document.createElement('div'), strong=document.createElement('strong');
+      strong.textContent=value;card.append(strong,label);get('stats').append(card);
+    }
+  }
+  get('note').textContent=(filter?'Exploratory filter applied. Short and shared-only intervals are hidden. ':'')+
+    (events?'Original event matching with timing tolerance. For actor-only results see summary.md.':'Add corrected labels from the same take to calculate metrics.');
+  tick();
+}
+get('videoFile').onchange=e=>{
+  const file=e.target.files[0];if(!file)return;
+  if(url)URL.revokeObjectURL(url);
+  get('error').textContent='';url=URL.createObjectURL(file);player.src=url;
+};
+for(const id of ['alerts','truth'])get(id).onchange=async e=>{
+  const file=e.target.files[0];if(!file)return;
+  try{
+    const rows=parseCSV(await file.text(),id==='truth');
+    if(id==='alerts')flags=rows;else events=rows;
+    get('error').textContent='';update();
+  }catch(err){get('error').textContent=err.message}
+};
+player.onerror=()=>get('error').textContent='The browser could not decode this video. Use an H.264 copy of the aligned original.';
+player.ontimeupdate=player.onloadedmetadata=get('offset').oninput=tick;
+get('mode').onchange=update;
+if(data){
+  flags=parseCSV(data.flags);events=parseCSV(data.truth,true);get('offset').value=data.offset;
+}
+update();
+</script></html>

@@ -10,6 +10,7 @@ import matplotlib.pyplot as plt
 from common import *
 from hmm import HMM, DiscreteHMM, seat_features, STATES, FEATS
 from rules import rule_score
+from evidence import motion_floor, guarded_score, describe, strict_matches
 
 TOL_BEFORE, TOL_AFTER, MIN_LEN, BRIDGE = 1.0, 2.0, 1.0, 1.0
 
@@ -18,6 +19,16 @@ def load_take(root, take, with_cues=True):
     tdir = take_dir(root, take)
     f = dict(np.load(os.path.join(tdir, "features.npz")))
     ev = load_gt(tdir) if with_cues else []
+    t, p = f["t"], f["probs"]
+    if (t.ndim != 1 or len(t) < 2 or not np.all(np.diff(t) > 0) or p.ndim != 3
+            or p.shape[0] != len(t) or p.shape[2] != 5 or not np.allclose(p.sum(2), 1, atol=.01)
+            or not all(np.isfinite(f[k]).all() for k in ("t", "probs", "mgap", "mbelow"))
+            or any(f[k].shape != p.shape[:2] or (f[k] < 0).any() for k in ("mgap", "mbelow"))):
+        raise ValueError(f"{take}: invalid timestamps, probabilities or motion tracks")
+    for e in ev:
+        if (not 0 <= e["seat"] < p.shape[1] or e["target"] >= p.shape[1]
+                or e["kind"] not in KIND_NAME or not t[0]-1 <= e["t0"] < e["t1"] <= t[-1]+1):
+            raise ValueError(f"{take}: check labels and clap alignment for {e}")
     return f, ev
 
 
@@ -111,11 +122,13 @@ def objective(m):
 
 def run_method(name, scorer, grid, tune, test_sets, S_of):
     """scorer(feat, seat, params) -> score array. grid: list of (params, thr, min_len). Tunes on `tune`."""
-    best, bparams = -1, None
+    best, bparams, computed = -np.inf, None, {}
     f, ev = tune
     t = f["t"]; S = f["probs"].shape[1]; dur = t[-1] - t[0]
     for params, thr, ml in grid:
-        sc = [scorer(f, s, params) for s in range(S)]
+        if params not in computed:
+            computed[params] = [scorer(f, s, params) for s in range(S)]
+        sc = computed[params]
         m = score_take([to_flags(t, sc[s], thr, ml) for s in range(S)], ev, dur, S)
         o = objective(m) - 0.02 * m["fp_per_min_per_student"] - 0.002 * m["false_sec_per_min_per_student"]
         if o > best:
@@ -125,15 +138,13 @@ def run_method(name, scorer, grid, tune, test_sets, S_of):
 
 def reason(X, a, b, t, hmm):
     m = (t >= a) & (t <= b)
-    if not m.any():
-        return "suspicious behaviour"
-    ref = hmm.mu[0] if hasattr(hmm, "mu") else X[~m].mean(0) if (~m).any() else X.mean(0)
-    sd = np.sqrt(hmm.var[0]) if hasattr(hmm, "var") else np.maximum(X.std(0), 0.05)
+    ref = hmm.mu[0] if hasattr(hmm, "mu") else X.mean(0)
+    sd = np.sqrt(hmm.var[0]) if hasattr(hmm, "var") else np.maximum(X.std(0), .05)
     z = (X[m].mean(0) - ref) / sd
-    cand = {"turned toward neighbour": z[2], "leaning toward neighbour": z[4], "hand movement between desks": z[5],
-            "head down with hands moving below the desk": min(z[1], z[6]) if X[m, 1].mean() > 0.4 else -9}
-    why = max(cand, key=cand.get)
-    return f"{why} for {b - a:.0f} s"
+    cand = {"possible turn": z[2], "lean-like pose": z[4], "shared gap motion": z[5],
+            "head down + desk-area motion": min(z[1], z[6])}
+    key = max(cand, key=cand.get)
+    return key if cand[key] > 0 else "mixed observations"
 
 
 def main():
@@ -145,11 +156,21 @@ def main():
     ap.add_argument("--out", default="results")
     ap.add_argument("--hmm", default="gaussian", choices=["discrete", "gaussian"])
     a = ap.parse_args()
+    takes = [a.tune] + a.test + a.clean
+    if len(set(takes)) != len(takes):
+        ap.error("Calibration, test and clean takes must be disjoint")
     os.makedirs(a.out, exist_ok=True)
     tune = load_take(a.root, a.tune)
     tests = {k: load_take(a.root, k) for k in a.test}
     cleans = {k: load_take(a.root, k, with_cues=False) for k in a.clean}
     ft = tune[0]; S = ft["probs"].shape[1]
+
+    if any(v[0]["probs"].shape[1] != S for v in [*tests.values(), *cleans.values()]):
+        ap.error("Seat count must match calibration")
+    if not any(e["suspicious"] for e in tune[1]):
+        ap.error("Missing calibration events")
+    states = frame_states(ft["t"], S, tune[1])
+    floors = [motion_floor(seat_features(ft, s), states[:, s]) for s in range(S)]
 
     def make_hmm(use_motion):
         zs = frame_states(ft["t"], S, tune[1])
@@ -166,6 +187,13 @@ def main():
         grid = [("fwd", thr, ml) for thr in np.arange(0.1, 0.96, 0.05) for ml in (1.0, 2.0, 3.0)] + [("vit", 0.5, ml) for ml in (1.0, 2.0, 3.0)]
         params, thr, ml, mt = run_method("hmm", scorer, grid, tune, None, S)
         cache[("HMM", use_motion)] = (hmm, (lambda f, s, p=None, sc=scorer, pp=params: sc(f, s, pp)), thr, ml)
+        def checked(f, s, p=None, sc=scorer, um=use_motion):
+            X = seat_features(f, s, um)
+            return guarded_score(sc(f, s, "fwd"), X, f["t"], floors[s], um)
+
+        check_grid = [("fwd", cut, seconds) for cut in (.55, .65, .75, .85) for seconds in (2., 3., 4.)]
+        _, limit, duration, _ = run_method("Review", checked, check_grid, tune, None, S)
+        cache[("Review", use_motion)] = (hmm, checked, limit, duration)
         # rule baseline
         def rscorer(f, s, p, um=use_motion):
             return rule_score(seat_features(f, s, um), *p)
@@ -181,15 +209,28 @@ def main():
             sc = [scorer(f, s, None) for s in range(S_)]
             fl = [to_flags(t, sc[s], thr, ml) for s in range(S_)]
             m = score_take(fl, ev, dur, S_)
+            pairs = strict_matches(fl, ev)
+            m.update(actor_hits=len(pairs), actor_unmatched=m["flags"] - len(pairs))
             rows.append(dict(method=method, motion=("with motion" if um else "no motion"), take=take, thr=round(float(thr), 2), min_len=ml, **m))
-            if method == "HMM" and um and take in tests:
-                np.savez(os.path.join(a.out, f"{take}_scores.npz"), t=t, score=np.array(sc))
+            if method in ("HMM", "Review") and um and take in [*tests, *cleans]:
+                stem = take + ("_review" if method == "Review" else "")
+                np.savez(os.path.join(a.out, f"{stem}_scores.npz"), t=t, score=np.array(sc))
                 X = [seat_features(f, s) for s in range(S_)]
-                with open(os.path.join(a.out, f"{take}_flags.csv"), "w", newline="") as fh:
+                with open(os.path.join(a.out, f"{stem}_flags.csv"), "w", newline="") as fh:
                     w = csv.writer(fh); w.writerow(["seat", "start_s", "end_s", "reason"])
-                    for s in range(S_):
-                        for x0, x1 in fl[s]:
-                            w.writerow([s + 1, round(x0, 1), round(x1, 1), reason(X[s], x0, x1, t, hmm)])
+                    for s, intervals in enumerate(fl):
+                        for x0, x1 in intervals:
+                            why = (describe(X[s], t, x0, x1, floors[s]) if method == "Review"
+                                   else reason(X[s], x0, x1, t, hmm))
+                            w.writerow([s + 1, round(x0, 3), round(x1, 3), why])
+                if method == "Review":
+                    with open(os.path.join(a.out, f"{stem}_audit.csv"), "w", newline="") as fh:
+                        w = csv.writer(fh)
+                        w.writerow(["seat", "kind", "start", "end", "actor_match_start", "actor_match_end"])
+                        matched = {i: fl[s][j] for (s, j), i in pairs.items()}
+                        for i, e in enumerate(ev):
+                            if e["suspicious"]:
+                                w.writerow([e["seat"]+1, e["kind"], e["t0"], e["t1"], *matched.get(i, ("", ""))])
                 fig, axs = plt.subplots(S_, 1, figsize=(11, 1.8 * S_ + 0.8), sharex=True)
                 for s, axx in enumerate(np.atleast_1d(axs)):
                     axx.plot(t, sc[s], lw=1, color="k"); axx.axhline(thr, ls="--", color="grey", lw=0.8)
@@ -200,16 +241,19 @@ def main():
                         axx.axvspan(x0, x1, ymin=0, ymax=0.12, color="tab:blue")
                     axx.set_ylabel(f"Seat {s+1}"); axx.set_ylim(0, 1.05)
                 axx.set_xlabel("time (s)  [red = scripted suspicious, green = innocent, blue bar = flagged]")
-                fig.suptitle(f"{take}: HMM suspicion score per student"); fig.tight_layout()
-                fig.savefig(os.path.join(a.out, f"{take}_timeline.png"), dpi=130); plt.close(fig)
+                fig.suptitle(f"{take} | {method} score per seat"); fig.tight_layout()
+                fig.savefig(os.path.join(a.out, f"{stem}_timeline.png"), dpi=130); plt.close(fig)
     keys = list(rows[0].keys())
     with open(os.path.join(a.out, "metrics.csv"), "w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=keys); w.writeheader(); w.writerows(rows)
     # readable summary
-    lines = ["# Results", "", "| method | features | take | events detected | recall | flag precision | false flags | false flags / min / student | flagged seconds | of which false | time precision |", "|---|---|---|---|---|---|---|---|---|---|---|"]
+    lines = ["# Results", "", "| method | features | take | events detected | recall | flag precision | false flags | false flags / min / student | flagged seconds | of which false | time precision | actor hits | unmatched alerts |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in rows:
         f2 = lambda x: "n/a" if (isinstance(x, float) and np.isnan(x)) else f"{x:.2f}"
-        lines.append(f"| {r['method']} | {r['motion']} | {r['take']} | {r['detected']}/{r['events']} | {f2(r['recall'])} | {f2(r['precision'])} | {r['false_flags']} | {r['fp_per_min_per_student']:.2f} | {r['flagged_sec']:.0f} | {r['false_sec']:.0f} | {f2(r['time_precision'])} |")
+        lines.append(f"| {r['method']} | {r['motion']} | {r['take']} | {r['detected']}/{r['events']} | {f2(r['recall'])} | {f2(r['precision'])} | {r['false_flags']} | {r['fp_per_min_per_student']:.2f} | {r['flagged_sec']:.0f} | {r['false_sec']:.0f} | {f2(r['time_precision'])} | {r['actor_hits']} | {r['actor_unmatched']} |")
+    lines.extend(["", "Actor hits require one unique interval on the scripted actor with at least one second of overlap.",
+                  "Original recall allows the other seat for reaches, one second early and two seconds late.",
+                  "Seconds are summed over seats. Review uses offline smoothing. E-A is calibration only." ])
     open(os.path.join(a.out, "summary.md"), "w").write("\n".join(lines) + "\n")
     print("\n".join(lines))
     # bar chart for the report
@@ -220,7 +264,7 @@ def main():
     ax.set_xticks([i * 3 + 0.5 for i in range(len(tk))]); ax.set_xticklabels([f"{r['method']}\n{r['take']}" for r in tk])
     ax.set_ylim(0, 1.05); ax.legend(["recall", "precision"]); ax.set_title("Flagging performance on held-out take")
     fig.tight_layout(); fig.savefig(os.path.join(a.out, "method_comparison.png"), dpi=140)
-    json.dump({"fit_on": a.tune, "tests": a.test, "clean": a.clean}, open(os.path.join(a.out, "run_info.json"), "w"))
+    json.dump({"fit_on": a.tune, "tests": a.test, "clean": a.clean, "hmm": a.hmm, "desk_motion_floors": floors}, open(os.path.join(a.out, "run_info.json"), "w"))
 
 
 if __name__ == "__main__":
