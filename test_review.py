@@ -183,3 +183,66 @@ class VisionTests(unittest.TestCase):
                             "--take", "E-C", "--review", "--root", tmp, "--out", tmp,
                             "--rois", str(Path(__file__).resolve().parent / "rois_A_loose.json")], check=True)
             self.assertTrue((root / "E-C_review_annotated_H264.mp4").stat().st_size > 0)
+
+
+class ShowcaseTests(unittest.TestCase):
+    def test_boundaries_and_motion(self):
+        from refine import refine, movement
+        from projector import HEAD
+        from vision import POSE, DESK
+        t = np.arange(0, 80, .2)
+        x = np.zeros((len(t),5))
+        x[210:213,0] = 12
+        x[210:213,1] = 2
+        x[123,4] = 35
+        x[125,3] = 15
+        coarse = [[(24,38,POSE),(41,57,DESK)],[(30,46,DESK)]]
+        flags = refine(coarse,t,x,80)
+        self.assertEqual(flags[0][1], (42,58,HEAD))
+        self.assertEqual(flags[1][0][0], 25)
+        self.assertEqual(refine([[],[]], t, x,80), [[],[]])
+        frames = np.zeros((12,108,193,3), np.uint8)
+        frames[4:,35:70,45:90] = 200
+        _, levels = movement(frames)
+        self.assertEqual(levels[:4].sum(), 0)
+        self.assertGreater(levels[4,0], .5)
+        self.assertEqual(levels[:,1].sum(), 0)
+
+    def test_demo_exports_without_script_feedback(self):
+        import json
+        from showcase import build, process
+        from refine import cached_pose
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out = root / "build"
+            out.mkdir()
+            f = root/"E-C"
+            f.mkdir()
+            (f/"clap.txt").write_text("0.5")
+            labels = f/"gt_corrected.csv"
+            labels.write_text("seat,kind,target,t0,t1\n1,R,2,24,35\n")
+            writer = cv2.VideoWriter(str(f/"video.mp4"),cv2.VideoWriter_fourcc(*"mp4v"),5,(320,180))
+            self.assertTrue(writer.isOpened())
+            for i in range(210):
+                frame = np.zeros((180,320,3),np.uint8)
+                if 120 <= i < 180:
+                    frame[122:156,38:198] = 210
+                writer.write(frame)
+            writer.release()
+            times = np.arange(0,41.5,.2)
+            p = np.zeros((len(times),2,5))
+            p[:,:,2] = 1
+            np.savez(f/"features.npz",t=times, probs=p)
+            self.assertEqual(cached_pose(f/"features.npz",times,41.5)[15], ["INWARD","OUTWARD"])
+            self.assertIsNone(cached_pose(f/"features.npz",times,44))
+            build(root,"E-C",out)
+            for name in ["START.html","comparison.csv","demo.mp4","full_review.mp4"]:
+                self.assertGreater((out/name).stat().st_size,100)
+            html = (out/"START.html").read_text(encoding="utf-8")
+            self.assertNotIn("/*DATA*/null",html)
+            orig = (out/"E-C_flags.csv").read_bytes()
+            self.assertIn(b"Cross-desk",orig)
+            labels.unlink()
+            result = process(f,out)
+            self.assertFalse(result["metrics"])
+            self.assertEqual((out/"E-C_flags.csv").read_bytes(),orig)

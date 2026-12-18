@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Exam review | CS-272</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b1722;color:#f5f8fa;font:clamp(15px,1.25vw,21px)/1.45 "Segoe UI",Arial,sans-serif}
+main{width:min(94%,1500px);margin:auto;padding:1.5em 0}header,nav,.row{display:flex;align-items:center;gap:.65em;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid #334654;padding-bottom:1em}
+b,small,.tag{color:#6ee1bd}.tag,small{font-weight:700;font-size:.76em;letter-spacing:.09em;text-transform:uppercase}
+button{border:1px solid #415767;font:inherit;color:inherit;background:#132638;cursor:pointer;border-radius:.5em;padding:.55em .85em;text-align:left}
+nav button{font-size:.84em;border-color:transparent;background:none}button:hover,button:focus-visible{border-color:#74dfbf}button.active{background:#72dfbc;color:#0b1925;font-weight:600}
+section{padding-top:1.5em}section[hidden],[hidden]{display:none!important}
+h1,h2,h3,p{margin:0 0 .55em}h1,h2{font-weight:600;line-height:1.06;letter-spacing:-.04em}h1{font-size:clamp(42px,5.8vw,100px);max-width:13em}h2{font-size:clamp(29px,3.45vw,58px)}h3{font-size:1.14em}
+p{color:#becdda;max-width:75ch}.lead{font-size:1.28em;max-width:44ch;margin:1em 0}
+.grid,.cards{display:grid;gap:1em;grid-template-columns:2fr 1fr}.cards{grid-template-columns:repeat(3,1fr);margin:1em 0}
+article,aside{padding:1.25em;background:#132535;border-radius:.7em}article strong{display:block;font-size:2.25em;line-height:1.18;margin:.2em 0}
+video{width:100%;max-height:69vh;background:#050e17;border-radius:.6em;display:block}
+aside{max-height:69vh;overflow:auto}aside button{width:100%;margin:.3em 0;font-size:.9em}aside button b{display:block;color:#ffc365}
+.amber{color:#ffc365}.blue{color:#78caff}table{border-collapse:collapse;width:100%;text-align:left;font-size:.92em;margin-bottom:1em}td,th{padding:.55em .7em;border-bottom:1px solid #324656;white-space:nowrap}th{color:#b6cbd9;font-weight:500}tr.highlight{background:#14332f}.scroll{overflow:auto}code{color:#94d9ff;overflow-wrap:anywhere}details{margin-top:1em;background:#10202e;border-radius:.5em;padding:.85em}summary{cursor:pointer;color:#9ddccc}details p{margin:.7em 0}
+footer{margin-top:2em;color:#91a9bc;font-size:.8em}#track{width:100%;margin:1em 0}#track svg{display:block;width:100%;height:auto}
+@media(max-width:850px){.grid,.cards{grid-template-columns:1fr}aside{max-height:none}}
+@media print{body,article,aside,header,details{background:white!important;color:black!important}p,small,code,b,.amber,.tag,th,summary{color:#182d3a!important}section[hidden],section{display:block!important;break-before:page}section:first-of-type{break-before:auto}button,nav,footer,video,aside{display:none!important}main{width:100%}td,th{padding:.3em}tr.highlight{background:#eee}}
+</style><main>
+<header><span class="tag">CS-272 &nbsp; / &nbsp; Artificial intelligence</span><nav id="menu"></nav></header>
+<section><h1>Exam behaviour review</h1>
+<p class="lead">Can a fixed camera help a teacher find moments worth checking while leaving ordinary writing alone?</p>
+<div class="cards"><article><small>01 &nbsp; Observe</small><h3>Two seats, one camera</h3><p>Track movement in the head and desk regions. A student can move without triggering an alert.</p></article>
+<article><small>02 &nbsp; Check</small><h3>Look for a lasting change</h3><p>Compare each seat with its opening frames. Look more closely at transitions around sustained changes.</p></article>
+<article><small>03 &nbsp; Review</small><h3>Show the evidence</h3><p>Keep both students in view. A person decides whether the movement warrants attention.</p></article></div>
+<button class="active" onclick="go(1)">Open demonstration &nbsp; →</button>
+<details><summary>Presenter notes</summary><p>“I recorded staged actions and a normal control. My goal was to help a reviewer find useful sections of video. Writing, stretching and looking down can resemble scripted actions, so I measure false alerts as well as matches.”</p></details>
+</section>
+<section hidden>
+<div class="row" style="margin-bottom:1em"><button id="short">Excerpts</button><button id="full">Full recording</button><span class="blue">Blue · motion</span><b>Green · no alert</b><span class="amber">Amber · review</span></div>
+<div class="grid"><video id="player" preload="metadata" controls playsinline></video><aside><h3 id="queue">Review queue</h3><p>Choose an alert to see the full recording with two seconds of context.</p><div id="jumps"></div></aside></div>
+<p id="message"></p><p id="caption"></p>
+<details><summary>Presenter notes</summary><p>“The top clock follows the original recording relative to the clap. The bottom strips show the two alert timelines. Watch the movement bars during ordinary writing. When an arm crosses the desk, compare the seat labels. A blue bracket highlights movement in a fixed area. An amber bracket tells me where to review.”</p></details>
+</section>
+<section hidden><h2>How the program decides</h2>
+<div class="cards">
+<article><small>01 / Learned pose</small><h3>What pose does the crop resemble?</h3><p>Four convolution blocks process a grayscale crop. The CNN predicts forward, down, left, right or lean. The two seats have opposite inward directions.</p><code>cnn.py · OrientNet</code></article>
+<article><small>02 / Baseline</small><h3>How does evidence change?</h3><p>The original HMM combines pose and motion across time. Its state estimates sometimes stayed high during ordinary writing. We kept that experiment for comparison.</p><code>hmm.py · forward</code></article>
+<article><small>03 / Demo alerts</small><h3>Which region changed?</h3><p>Compare five fixed regions to ten samples from a normal opening. Check for a lasting shift, changed desk activity or motion across the centre with a stronger onset at one seat.</p><code>vision.py · detect</code></article>
+</div>
+<div class="cards"><article><small>04 / Timing</small><h3>When did movement begin?</h3><p>At five samples per second, compare images 0.4 seconds before and after each candidate transition. Move the boundary toward a nearby motion peak.</p><code>refine.py · refine</code></article>
+<article><small>05 / Replay</small><h3>What does the teacher see?</h3><p>Use individual seat panels and show motion separately. Where available, cached CNN predictions provide context. The alert rules operate independently.</p><code>projector.py · draw</code></article>
+<article><small>06 / Evaluation</small><h3>Did the timing match?</h3><p>After export, compare each alert with one event at the same seat. Report unmatched alerts and extra flagged time, including early starts and late endings.</p><code>vision.py · audit</code></article></div>
+<p>This offline analysis uses later frames to refine the replay. A sample interval of 0.2 seconds does not imply a live response time of 0.2 seconds.</p>
+</section>
+<section hidden><h2>Where the alerts landed</h2>
+<p id="summary"></p><div id="track"></div><div class="scroll"><table id="audit"></table></div>
+<p>Each row pairs a prediction with at most one scripted event. The minimum overlap is one second on the same seat. IoU divides shared time by the time covered by either interval.</p>
+</section>
+<section hidden><h2>What changed after refinement?</h2><p>Both passes use identical candidates. Refinement adjusts the interval boundaries and reviews isolated head movement after a posture change.</p>
+<div class="scroll"><table id="scores"></table></div>
+<p>Start error is the mean absolute difference in seconds for matched starts. Extra seconds count time outside scripted windows separately for each seat. E-B is the staged normal control.</p>
+<div class="cards"><article><small>What to check</small><h3>Ordinary movement</h3><p>Watch writing and stretching. A missed cue and an unnecessary alert both matter.</p></article><article><small>What can go wrong</small><h3>Hidden hands</h3><p>The desk can hide an object or a hand. The camera can show a change in posture but cannot establish intent.</p></article><article><small>Next experiment</small><h3>A fresh recording</h3><p>These recordings informed development. Freeze the code and label a new recording before checking its predictions.</p></article></div>
+<details><summary>Presenter notes</summary><p>“A timing match can still have the wrong explanation. I would check the lowest IoU example and any missed events first. A zero on one normal clip does not tell me the false alarm rate for a different classroom.”</p></details></section>
+<footer>Staged recordings &nbsp; / &nbsp; Private offline review &nbsp; / &nbsp; Use ← and → to change pages</footer></main>
+<script>
+const data=/*DATA*/null, $=id=>document.getElementById(id);
+const pages=[...document.querySelectorAll('section')], player=$('player');
+let page=0,source='';
+function el(name,text){const node=document.createElement(name);node.textContent=text;return node}
+function go(i){if(i<0||i>=pages.length)return;page=i;pages.forEach((p,n)=>{p.hidden=i!==n;$('menu').children[n].classList.toggle('active',i===n)});if(i!==1)player.pause();window.scrollTo(0,0)}
+['Question','Watch','Method','Audit','Results'].forEach((s,i)=>{const btn=el('button',s);btn.onclick=()=>go(i);$('menu').append(btn)});
+document.onkeydown=e=>{if(e.target===player||e.altKey||e.ctrlKey)return;if(e.key==='ArrowRight')go(page+1);if(e.key==='ArrowLeft')go(page-1)};
+function table(id,labels,rows){const tr=el('tr','');for(let h of labels)tr.append(el('th',h));$(id).append(tr);for(const row of rows){const r=el('tr','');if(row[1]==='Refined')r.className='highlight';for(const v of row)r.append(el('td',v??'—'));$(id).append(r)}}
+function video(name,at=0,play=false){
+  if(!data.video)return;
+  function seek(){player.currentTime=at;if(play)player.play().catch(()=>$('message').textContent='Press play to start.')}
+  $('message').textContent='';
+  if(source!==name){source=name;player.onloadedmetadata=seek;player.src=name+'.mp4'}else if(player.readyState)seek();else player.onloadedmetadata=seek;
+  $('short').classList.toggle('active',name==='demo');$('full').classList.toggle('active',name==='full_review');
+}
+function chart(take){
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 1100 172');
+ function put(tag,attrs,label=''){const p=document.createElementNS(ns,tag);for(const k in attrs)p.setAttribute(k,attrs[k]);p.textContent=label;svg.append(p)}
+ for(let i=0;i<4;i++){const y=10+32*i;put('text',{x:2,y:y+16,fill:'#c5d8e7','font-size':16},'Seat '+(i<2?1:2)+(i%2?'   alert':'   script'));put('rect',{x:130,y,width:950,height:19,fill:'#26394b',rx:4})}
+ const x=t=>130+950*t/take.duration;
+ function bar(s,j,a,b){if(a===''||b==='')return;put('rect',{x:x(a),y:10+32*(2*(s-1)+j),width:Math.max(1,x(b)-x(a)),height:19,rx:3,fill:j?'#ffc365':'#70dcbb'})}
+ for(const r of take.rows)bar(r[0],0,r[5],r[6]);for(const r of take.flags)bar(r[0],1,r[1],r[2]);
+ for(let j=0;j<=5;j++){const sec=take.duration*j/5;put('text',{x:x(sec),y:156,'text-anchor':'middle',fill:'#acc0cf','font-size':15},Math.round(sec)+'s')}
+ $('track').append(svg)
+}
+if(data){
+ const a=data.takes[0], kinds={R:'Reach',T:'Turn',L:'Lean',U:'Under desk',unmatched:'Unmatched'};
+ player.onerror=()=>$('message').textContent='Keep both MP4 files beside START.html. You can also open them directly in your player.';
+ $('short').onclick=()=>video('demo',0,true);$('full').onclick=()=>video('full_review',0,true);
+ $('queue').textContent=a.take+'  /  '+a.flags.length+' alerts';
+ for(const [s,t,b,why] of a.flags){const btn=el('button','');btn.append(el('b','Seat '+s+'    ·    '+t.toFixed(1)+' – '+b.toFixed(1)+' s'),why);btn.onclick=()=>video('full_review',Math.max(0,t+a.offset-2),true);$('jumps').append(btn)}
+ $('caption').textContent=a.cnn?'CNN pose estimates come from the saved feature archive. They can disagree with the observed movement.':'Movement and posture review. No CNN overlay for this run.';
+ if(data.video)video('demo');else{$('message').textContent='Metrics-only run. Generate the video to enable playback.';player.hidden=true}
+ $('summary').textContent=a.metrics.length?a.take+'   /   Green bars show scripted windows. Amber bars show predictions.':'No reference labels supplied for this recording.';
+ chart(a);
+ const interval=(a,b)=>a===''?'—':a+' – '+b;
+ table('audit',['Seat','Cue from video','Alert (s)','Script','Label (s)','IoU'],a.rows.map(r=>[r[0],r[3],interval(r[1],r[2]),kinds[r[4]]||r[4],interval(r[5],r[6]),Math.round(r[8]*100)+'%']));
+ table('scores',['Take','Pass','Matched','Events','Alerts','Unmatched','Extra seconds','IoU ≥ 0.5','Start error (s)'],data.takes.flatMap(x=>x.metrics));
+}else{$('message').textContent='Open START.html in the generated showcase folder.'}
+go(0)
+</script></html>

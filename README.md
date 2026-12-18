@@ -2,6 +2,21 @@
 
 This prototype proposes short intervals for human review in a staged, two-seat exam. It estimates visible posture and movement. A flag cannot establish cheating or intent.
 
+## Presentation edition
+
+From your existing project directory on Windows, with your Python environment active, use a fresh worktree to keep the earlier demo.
+
+```powershell
+git fetch origin exam-review
+git worktree add --detach ../exam-showcase FETCH_HEAD
+python -m pip install imageio-ffmpeg
+python ../exam-showcase/showcase.py --root data
+```
+
+If already on this version, use `python showcase.py --root data`. Open **START.html** in the new **review_runs/showcase-…** folder. Keep **demo.mp4** and **full_review.mp4** alongside it. The presentation runs offline. See [WALKTHROUGH.md](WALKTHROUGH.md) for the explanation, limitations and viva questions.
+
+The five-sample-per-second refinement keeps the original two-second candidate detector and uses movement peaks to adjust boundaries. The comparison CSV shows both passes including timing errors. The optional CNN display uses existing matching feature archives. Use `--no-cnn` to disable it, `--metrics-only` to skip encoding or `--take E-A` to present a different recording. Do not share private recordings or results publicly.
+
 ## Check the video directly
 
 Run in your project directory with the existing Python environment. For this branch use the following commands.

@@ -23,7 +23,7 @@ POSE = "Sustained change in head position"
 DESK = "Desk change followed by stillness"
 
 
-def sample(path, offset):
+def sample(path, offset, step=STEP):
     cap = cv2.VideoCapture(str(path))
     try:
         fps = cap.get(cv2.CAP_PROP_FPS)
@@ -31,7 +31,8 @@ def sample(path, offset):
             raise ValueError(f"Cannot read {path}")
         count = cap.get(cv2.CAP_PROP_FRAME_COUNT)
         frames, times = [], []
-        i, at = 0, STEP * int(np.ceil(offset / STEP))
+        i, tick = 0, int(np.ceil(offset / step))
+        at = tick * step
         while cap.grab():
             if i >= round(at * fps):
                 ok, image = cap.retrieve()
@@ -41,11 +42,12 @@ def sample(path, offset):
                     raise ValueError("Use the original landscape two-seat video")
                 frames.append(cv2.resize(image, (193, 108), interpolation=cv2.INTER_AREA))
                 times.append(at - offset)
-                at += STEP
+                tick += 1
+                at = tick * step
             i += 1
         if count > 0 and i < count - fps:
             raise IOError(f"Truncated input {path}")
-        if len(times) < BASE + 5:
+        if len(times) * step < 30:
             raise ValueError("Need at least 30 seconds including a normal opening")
         return np.array(times), frames, i / fps - offset
     finally:
