@@ -94,6 +94,13 @@ def main():
     if not i or (count > 0 and i < count - fps) or not dest.stat().st_size:
         raise IOError(f"Incomplete video output after {i} frames")
     print("Wrote silent review copy:", dest)
+    import subprocess
+    from playback import convert
+    try:
+        convert(dest)
+    except (RuntimeError, OSError, subprocess.CalledProcessError) as exc:
+        print("H.264 conversion failed:", exc)
+        print("Open review.html with the original video, or retry with python playback.py", dest)
 
 
 if __name__ == "__main__":
