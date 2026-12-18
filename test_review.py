@@ -123,3 +123,55 @@ class EvidenceTests(unittest.TestCase):
             with np.load(root / "new" / "features.npz") as f:
                 self.assertEqual(f["probs"].shape, (4, 2, 5))
                 np.testing.assert_allclose(f["probs"].sum(2), 1, atol=1e-5)
+
+
+class VisionTests(unittest.TestCase):
+    def test_change_requires_local_support(self):
+        from vision import detect, REACH
+        signal = np.zeros((30, 5, 2), int)
+        signal[12:20, 2, 1] = 55
+        signal[12, 2, 0] = 50
+        self.assertEqual(detect(signal), [[], []])
+        signal[12, 1, 0] = 40
+        self.assertEqual(detect(signal), [[(12, 20, REACH)], []])
+        signal[12, 4, 0] = 40
+        self.assertEqual(detect(signal), [[], []])
+
+    def test_desk_and_pose(self):
+        from vision import detect, POSE, DESK
+        signal = np.zeros((30, 5, 2), int)
+        signal[11, 1, 0] = 48
+        signal[12:20, 0, 1] = 21
+        signal[12:20, 1, 1] = 52
+        signal[12:20, 3, 1] = 40
+        self.assertEqual(detect(signal), [[(12, 20, DESK)], [(12, 20, POSE)]])
+
+    def test_wrong_actor_not_a_hit(self):
+        from vision import audit
+        rows, result = audit([[], [(2., 9., "motion")]],
+                            [dict(seat=0, kind="R", target=1, t0=2, t1=10, suspicious=True)])
+        self.assertEqual(result, [0, 1, 1, 1, 7.])
+        self.assertEqual(len(rows), 2)
+
+    def test_offline_run(self):
+        from vision import process
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            f = root / "E-C"
+            f.mkdir()
+            (f / "clap.txt").write_text("0.5")
+            (f / "gt_corrected.csv").write_text("seat,kind,target,t0,t1\n1,R,2,24,35\n")
+            writer = cv2.VideoWriter(str(f / "video.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 2, (320, 180))
+            self.assertTrue(writer.isOpened())
+            for i in range(84):
+                frame = np.zeros((180, 320, 3), np.uint8)
+                if 48 <= i < 72:
+                    frame[122:156, 38:198] = 210
+                writer.write(frame)
+            writer.release()
+            self.assertEqual(process(f, root, False)[:5], ["E-C", 1, 1, 1, 0])
+            self.assertTrue((root / "E-C_review.html").is_file())
+            subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "render.py"),
+                            "--take", "E-C", "--review", "--root", tmp, "--out", tmp,
+                            "--rois", str(Path(__file__).resolve().parent / "rois_A_loose.json")], check=True)
+            self.assertTrue((root / "E-C_review_annotated_H264.mp4").stat().st_size > 0)

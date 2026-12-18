@@ -2,7 +2,22 @@
 
 This prototype proposes short intervals for human review in a staged, two-seat exam. It estimates visible posture and movement. A flag cannot establish cheating or intent.
 
-## Start here for the recorded project
+## Check the video directly
+
+Run in your project directory with the existing Python environment. For this branch use the following commands.
+
+```powershell
+python -m pip install imageio-ffmpeg
+python vision.py --root data
+```
+
+Open the newest `review_runs/vision-*/E-C_review_annotated_H264.mp4`. For a faster check use `--no-video`, open `E-C_review.html` and select the original aligned `data/E-C/video.mp4`. The page and queue work offline. Check each cue against the visible movement. The audit CSV reports overlap in seconds and intersection over union for each label. The matching rule requires the original seat, a distinct alert and at least one second of overlap. A match measures timing only. An unmatched alert can also be a duplicate. The outside-label duration counts the extra time on partially correct alerts too.
+
+This is an experimental, fixed-camera change detector, separate from the CNN/HMM comparison below. It samples every two seconds after the clap, uses the first ten samples as normal references and checks sustained changes in the two head and desk regions and the central strip. A shared change needs a stronger local onset at one seat. Desk stillness cannot show what happened under the table. The thumbnail dimensions and thresholds were developed using these recordings including E-C and E-B. Results are descriptive, not independent test estimates. Repositioning the camera, lighting changes, ordinary stillness, occlusion and short events can all lead to errors. Keep the first 20 seconds normal. Verify with a fresh recording and label it before inspecting the output.
+
+Inputs are the aligned landscape `video.mp4`, `clap.txt` in seconds and optionally `gt_corrected.csv` per take. Predictions are written before reading labels. The default also checks E-B as a normal control when present. Run `python vision.py --root data --take E-A --no-video` for another comparison or substitute a new folder name. Unlabelled new recordings have no accuracy score. Outputs stay in a fresh directory. Keep videos and generated results private.
+
+## Original CNN, HMM and rules comparison
 
 Use Python 3.11 in the existing project environment. From the folder containing the original `data` directory, run the following if this branch is already checked out.
 

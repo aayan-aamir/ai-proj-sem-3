@@ -35,7 +35,7 @@ p{color:#445b67;font-size:14px}#error{color:#923b27}summary{cursor:pointer}@medi
 </section>
 <details><summary>How to interpret the queue</summary>
 <p>Use the aligned, unannotated recording and its clap time. Select any interval to start two seconds before it. Times are relative to the clap. A movement cue needs human review. It cannot establish intent.</p>
-<p>The exploratory filter drops intervals under three seconds and those explained by shared motion alone. It does not run the CNN or HMM. Labels are used only for the optional comparison. The original metric allows one second early, two seconds late and either participant in a reach. For stricter actor matching, see the Python report.</p></details>
+<p>The exploratory filter drops intervals under three seconds and those explained by shared motion alone. It does not run the CNN or HMM. Labels are used only for the optional comparison. This page requires one second of actual overlap for the same seat and credits an alert once. A timing match does not verify the action.</p></details>
 </main>
 <script>
 "use strict";
@@ -55,23 +55,29 @@ function parseCSV(source, events=false) {
 }
 function shared(f){return /between desks|shared gap|shared desk/i.test(f.reason)}
 function shortlist(flags){return flags.filter(f=>!shared(f)&&f.end-f.start>=3-1e-6)}
-function matches(f,e,pad=true){
-  return e.kind!=='I' && (f.seat===e.seat || (e.kind==='R'&&f.seat===e.target)) &&
-    f.start<=e.end+(pad?2:0) && f.end>=e.start-(pad?1:0);
-}
 function measure(flags,events){
-  const positives=events.filter(e=>e.kind!=='I');
-  const hits=positives.filter(e=>flags.some(f=>matches(f,e))).length;
-  const good=flags.filter(f=>positives.some(e=>matches(f,e))).length;
-  return {hits,total:positives.length,good,falseFlags:flags.length-good,
-          precision:flags.length?(100*good/flags.length).toFixed(1)+'%':'n/a'};
+  const positives=events.filter(e=>e.kind!=='I'), owner=new Map();
+  function assign(i,seen){
+    const e=positives[i];
+    for(let j=0;j<flags.length;j++){
+      const f=flags[j];
+      if(seen.has(j)||f.seat!==e.seat||Math.min(f.end,e.end)-Math.max(f.start,e.start)<1-1e-6)continue;
+      seen.add(j);
+      if(!owner.has(j)||assign(owner.get(j),seen)){owner.set(j,i);return true}
+    }
+    return false;
+  }
+  positives.forEach((_,i)=>assign(i,new Set()));
+  const hits=owner.size;
+  return {hits,total:positives.length,good:hits,falseFlags:flags.length-hits,
+    precision:flags.length?(100*hits/flags.length).toFixed(1)+'%':'n/a',owner,positives};
 }
 const get=id=>document.getElementById(id), player=get('video'), data=/*DATA*/null;
 let flags=[], events=null, visible=[], url;
 function tick(){
   const t=player.currentTime-Number(get('offset').value), active=[];
   visible.forEach((f,i)=>{
-    const on=t>=f.start && t<=f.end;
+    const on=t>=f.start && t<f.end;
     get('list').children[i].classList.toggle('active',on);
     if(on)active.push((shared(f)?'Shared area':'Seat '+f.seat)+' · '+f.reason+' · '+(t-f.start).toFixed(1)+' s');
   });
@@ -96,13 +102,21 @@ function update(){
   get('stats').replaceChildren();
   if(events){
     const m=measure(visible,events);
-    for(const [label,value] of [['Events found',m.hits+' / '+m.total],['Flag precision',m.precision],['False flags',m.falseFlags]]){
+    visible.forEach((f,j)=>{
+      const e=m.positives[m.owner.get(j)];
+      const info=document.createElement('div');
+      info.style.color=e?'#006a63':'#923b27';
+      const kind={R:'reach',T:'turn',L:'lean',U:'under desk'};
+      info.textContent=e?'Scripted '+(kind[e.kind]||e.kind)+' · '+(Math.min(f.end,e.end)-Math.max(f.start,e.start)).toFixed(1)+' s overlap':'Unmatched alert';
+      get('list').children[j].append(info);
+    });
+    for(const [label,value] of [['Seat matches',m.hits+' / '+m.total],['Flag precision',m.precision],['Unmatched alerts',m.falseFlags]]){
       const card=document.createElement('div'), strong=document.createElement('strong');
       strong.textContent=value;card.append(strong,label);get('stats').append(card);
     }
   }
   get('note').textContent=(filter?'Exploratory filter applied. Short and shared-only intervals are hidden. ':'')+
-    (events?'Original event matching with timing tolerance. For actor-only results see summary.md.':'Add corrected labels from the same take to calculate metrics.');
+    (events?'Same seat, one-to-one, at least 1 s overlap. Timing only. Check the action yourself.':'Add corrected labels from the same take to calculate metrics.');
   tick();
 }
 get('videoFile').onchange=e=>{
@@ -129,7 +143,7 @@ if(data && data.alternatives){
   };
 }
 if(data){
-  flags=parseCSV(data.flags);events=parseCSV(data.truth,true);get('offset').value=data.offset;
+  flags=parseCSV(data.flags);events=data.truth==null?null:parseCSV(data.truth,true);get('offset').value=data.offset;
 }
 update();
 </script></html>
