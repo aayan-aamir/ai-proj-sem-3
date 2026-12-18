@@ -20,7 +20,7 @@ python ../exam-review/review.py --root data
 
 For a downloaded ZIP, extract the folder, then run its `review.py` with the full path to your existing data directory after `--root`. Do not put the recordings on GitHub.
 
-Each run creates a new timestamped directory under `review_runs` in the working directory. It leaves existing data, results and checkpoints intact. Open **summary.md** first, then **review.html** and select the original aligned **E-C/video.mp4**. The page runs offline and includes the output CSV data. Switch models at the same video time. Click an alert for two seconds of context. The independent **E-C_review_annotated.mp4** is a silent copy for a projector.
+Each run creates a new timestamped directory under `review_runs` in the working directory. It leaves existing data, results and checkpoints intact. Open **report.html** first (print to PDF for a shareable report), then **review.html** and select the original aligned **E-C/video.mp4**. The page runs offline and includes the output CSV data. Switch models at the same video time. Click an alert for two seconds of context. The independent **E-C_review_annotated.mp4** is a silent copy for a projector.
 
 If you have only old results, open the repository copy of **review.html** directly in a browser. Select the aligned video, the corresponding flags CSV and optionally the corrected CSV. Enter the seconds in clap.txt. This mode replays recorded intervals without inference.
 

@@ -83,6 +83,10 @@ class EvidenceTests(unittest.TestCase):
             self.assertEqual(review["E-B"]["flags"], "0")
             self.assertTrue((out / "E-C_review_annotated.mp4").stat().st_size > 0)
             self.assertTrue((out / "review.html").exists())
+            report = (out / "report.html").read_text(encoding="utf-8")
+            self.assertIn("data:image/png;base64,", report)
+            self.assertIn("Cached CNN and motion features", report)
+            self.assertTrue((out / "E-C_review_pose_ranked.csv").exists())
 
     def test_cnn_checkpoints_and_extraction(self):
         import importlib.util

@@ -66,6 +66,10 @@ def main():
             run("extract_features.py", "--take", take, "--root", root, "--rois", a.rois,
                 "--model", model, "--output", folder / "features.npz")
     run("evaluate.py", "--root", inputs, "--out", out)
+    from report import build
+    source = ("CNN retrained from calibration crops" if a.rebuild else
+              "User-supplied CNN checkpoint" if a.model else "Cached CNN and motion features")
+    build(out, source)
     clap = root / "E-C" / "clap.txt"
     payload = dict(flags=(out / "E-C_review_flags.csv").read_text(),
                    alternatives={name: (out / (name + "_flags.csv")).read_text()
@@ -77,7 +81,7 @@ def main():
                                      encoding="utf-8")
     if not a.no_video:
         run("render.py", "--review", "--root", root, "--take", "E-C", "--rois", a.rois, "--out", out)
-    print("\nOpen", out / "summary.md", "and", out / "review.html")
+    print("\nOpen", out / "report.html", "and", out / "review.html")
 
 
 if __name__ == "__main__":
