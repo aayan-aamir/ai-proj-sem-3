@@ -76,7 +76,7 @@ def main():
             put(out, f"{t:7.1f} s", 1110, 30, 150, .69, white)
             for s, roi in enumerate(seats, 1):
                 flag = next((f for f in flags if int(f["seat"]) == s and
-                             float(f["start_s"]) <= t <= float(f["end_s"])), None)
+                             float(f["start_s"]) <= t < float(f["end_s"])), None)
                 col = amber if flag else teal
                 x = (s-1) * width // len(seats) + 24
                 space = width // len(seats) - 50

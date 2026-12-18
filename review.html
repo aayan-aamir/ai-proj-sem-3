@@ -31,7 +31,7 @@ p{color:#445b67;font-size:14px}#error{color:#923b27}summary{cursor:pointer}@medi
 <option value="E-C">HMM + motion</option><option value="E-C_pose">HMM pose only</option>
 </select>
 <select id="mode" aria-label="Filter intervals"><option value="all">All intervals</option><option value="short">Exploratory filter</option></select>
-<div id="list"></div></aside>
+<div id="list"></div><div id="missed"></div></aside>
 </section>
 <details><summary>How to interpret the queue</summary>
 <p>Use the aligned, unannotated recording and its clap time. Select any interval to start two seconds before it. Times are relative to the clap. A movement cue needs human review. It cannot establish intent.</p>
@@ -99,7 +99,7 @@ function update(){
     };
     get('list').append(btn);
   }
-  get('stats').replaceChildren();
+  get('stats').replaceChildren();get('missed').replaceChildren();
   if(events){
     const m=measure(visible,events);
     visible.forEach((f,j)=>{
@@ -109,6 +109,19 @@ function update(){
       const kind={R:'reach',T:'turn',L:'lean',U:'under desk'};
       info.textContent=e?'Scripted '+(kind[e.kind]||e.kind)+' · '+(Math.min(f.end,e.end)-Math.max(f.start,e.start)).toFixed(1)+' s overlap':'Unmatched alert';
       get('list').children[j].append(info);
+    });
+    const found=new Set(m.owner.values());
+    m.positives.forEach((e,i)=>{
+      if(found.has(i))return;
+      const btn=document.createElement('button');
+      btn.style.color='#923b27';
+      btn.textContent='Missed · Seat '+e.seat+' · '+e.kind+' · '+e.start+' – '+e.end+' s';
+      btn.onclick=()=>{
+        if(!player.readyState){get('error').textContent='Choose a playable recording first.';return}
+        player.currentTime=Math.max(0,e.start+Number(get('offset').value)-2);
+        player.play().catch(err=>get('error').textContent=err.message);
+      };
+      get('missed').append(btn);
     });
     for(const [label,value] of [['Seat matches',m.hits+' / '+m.total],['Flag precision',m.precision],['Unmatched alerts',m.falseFlags]]){
       const card=document.createElement('div'), strong=document.createElement('strong');

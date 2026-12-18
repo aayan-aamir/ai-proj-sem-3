@@ -140,11 +140,19 @@ class VisionTests(unittest.TestCase):
     def test_desk_and_pose(self):
         from vision import detect, POSE, DESK
         signal = np.zeros((30, 5, 2), int)
+        signal[11, 0, 0] = 15
         signal[11, 1, 0] = 48
         signal[12:20, 0, 1] = 21
         signal[12:20, 1, 1] = 52
         signal[12:20, 3, 1] = 40
         self.assertEqual(detect(signal), [[(12, 20, DESK)], [(12, 20, POSE)]])
+
+    def test_brief_motion_does_not_duplicate_a_pose(self):
+        from vision import detect, POSE
+        signal = np.zeros((30, 5, 2), int)
+        signal[10:25, 0, 1] = 40
+        signal[16:19, 0, 0] = 15
+        self.assertEqual(detect(signal), [[(10, 25, POSE)], []])
 
     def test_wrong_actor_not_a_hit(self):
         from vision import audit

@@ -97,13 +97,13 @@ def detect(signal):
         def busy(i):
             return any(a <= i < b for a, b, _ in flags)
 
-        # Bridge up to two noisy samples, but never bridge a separate reach.
+        # Bridge up to three noisy samples, but never bridge a separate reach.
         groups = []
         for i in range(BASE, n):
             delta, level = signal[i, head]
             if busy(i) or level < 32 or delta > 9:
                 continue
-            if (not groups or i - groups[-1][1] > 2 or
+            if (not groups or i - groups[-1][1] > 3 or
                     any(busy(j) for j in range(groups[-1][1], i))):
                 groups.append([i, i + 1])
             else:
@@ -114,7 +114,8 @@ def detect(signal):
         # a local transition, a different resting pose and repeated stillness.
         i = BASE
         while i < n - 5:
-            if motion[i, seat] < 45 or busy(i) or any(i < a < i+6 for a, _, _ in flags):
+            if (signal[i, head, 0] < 10 or motion[i, seat] < 45 or busy(i)
+                    or any(i < a < i+6 for a, _, _ in flags)):
                 i += 1
                 continue
             stable = []
@@ -124,7 +125,7 @@ def detect(signal):
                 support = signal[j, 2, 1] >= 18 or d >= 50 or (dd <= 2 and d >= 38)
                 if dh <= 7 and dd <= 7 and 15 <= h < 32 and d >= 32 and support:
                     stable.append(j)
-            if len(stable) >= 3 and np.count_nonzero(signal[i+1:i+9, desk, 0] <= 3) >= 3:
+            if len(stable) >= 3 and np.count_nonzero(motion[i+1:i+9, seat] <= 7) >= 3:
                 start = stable[0]
                 stop = i + 1
                 while stop < min(n, start + 8) and not busy(stop) and motion[stop, seat] < 45:
@@ -211,7 +212,9 @@ def process(folder, out, clean):
                    "label_end", "overlap_s", "temporal_iou"], rows)
         print(f"{take}  {summary[0]}/{summary[1]} actor events, {summary[3]} unmatched alerts,"
               f" {summary[4]} seat-seconds outside labels", flush=True)
-        return [take, *summary]
+        substantial = sum(row[-1] >= .5 for row in rows)
+        print(f"{take}  {substantial} matches with at least 50% temporal IoU", flush=True)
+        return [take, *summary, substantial]
     print(f"{take}  No labels. Saved predictions only.")
 
 
@@ -235,7 +238,7 @@ def main():
         if summary:
             summaries.append(summary)
     write_csv(out / "vision_metrics.csv",
-              ["take", "actor_hits", "events", "flags", "unmatched", "outside_label_seat_s"], summaries)
+              ["take", "actor_hits", "events", "flags", "unmatched", "outside_label_seat_s", "iou_at_least_half"], summaries)
     print("Open", out / (args.take + "_review.html"), "and choose the aligned video.mp4", flush=True)
     if not args.no_video:
         run("render.py", "--review", "--root", folder.parent, "--take", args.take,
