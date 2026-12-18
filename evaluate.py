@@ -212,17 +212,27 @@ def main():
             pairs = strict_matches(fl, ev)
             m.update(actor_hits=len(pairs), actor_unmatched=m["flags"] - len(pairs))
             rows.append(dict(method=method, motion=("with motion" if um else "no motion"), take=take, thr=round(float(thr), 2), min_len=ml, **m))
-            if method in ("HMM", "Review") and um and take in [*tests, *cleans]:
-                stem = take + ("_review" if method == "Review" else "")
+            if method in ("HMM", "Review") and take in [*tests, *cleans]:
+                stem = take + ("_review" if method == "Review" else "") + ("" if um else "_pose")
                 np.savez(os.path.join(a.out, f"{stem}_scores.npz"), t=t, score=np.array(sc))
-                X = [seat_features(f, s) for s in range(S_)]
+                X = [seat_features(f, s, um) for s in range(S_)]
                 with open(os.path.join(a.out, f"{stem}_flags.csv"), "w", newline="") as fh:
                     w = csv.writer(fh); w.writerow(["seat", "start_s", "end_s", "reason"])
                     for s, intervals in enumerate(fl):
                         for x0, x1 in intervals:
-                            why = (describe(X[s], t, x0, x1, floors[s]) if method == "Review"
+                            why = (describe(X[s], t, x0, x1, floors[s], um) if method == "Review"
                                    else reason(X[s], x0, x1, t, hmm))
                             w.writerow([s + 1, round(x0, 3), round(x1, 3), why])
+                ranked = []
+                for s, intervals in enumerate(fl):
+                    for x0, x1 in intervals:
+                        strength = float(sc[s][(t >= x0) & (t <= x1)].mean())
+                        ranked.append((strength, x1-x0, s+1, x0, x1))
+                with open(os.path.join(a.out, f"{stem}_ranked.csv"), "w", newline="") as fh:
+                    w = csv.writer(fh)
+                    w.writerow(["rank", "seat", "start_s", "end_s", "mean_score", "duration_s"])
+                    for rank, (strength, length, s, x0, x1) in enumerate(sorted(ranked, reverse=True), 1):
+                        w.writerow([rank, s, round(x0, 3), round(x1, 3), round(strength, 4), round(length, 2)])
                 if method == "Review":
                     with open(os.path.join(a.out, f"{stem}_audit.csv"), "w", newline="") as fh:
                         w = csv.writer(fh)
@@ -264,6 +274,23 @@ def main():
     ax.set_xticks([i * 3 + 0.5 for i in range(len(tk))]); ax.set_xticklabels([f"{r['method']}\n{r['take']}" for r in tk])
     ax.set_ylim(0, 1.05); ax.legend(["recall", "precision"]); ax.set_title("Flagging performance on held-out take")
     fig.tight_layout(); fig.savefig(os.path.join(a.out, "method_comparison.png"), dpi=140)
+    plt.close(fig)
+    for take in a.test + a.clean:
+        compare = [r for r in rows if r["take"] == take]
+        names = [r["method"] + (" + motion" if r["motion"] == "with motion" else " pose only") for r in compare]
+        fig, axes = plt.subplots(1, 2, figsize=(9, 3.7), sharey=True)
+        for ax, key, title in zip(axes, ("false_flags", "false_sec"), ("False intervals", "False seat-seconds")):
+            bars = ax.barh(names, [r[key] for r in compare],
+                           color=["#147b74" if r["method"] == "Review" else "#526781" for r in compare])
+            ax.bar_label(bars, padding=4)
+            ax.set_xlim(0, max(1, max(r[key] for r in compare)) * 1.3)
+            ax.set_title(title)
+            ax.spines[["right", "top"]].set_visible(False)
+        axes[0].invert_yaxis()
+        fig.suptitle(f"{take}   /   False alarms across both seats")
+        fig.tight_layout()
+        fig.savefig(os.path.join(a.out, f"{take}_false_alarms.png"), dpi=150)
+        plt.close(fig)
     json.dump({"fit_on": a.tune, "tests": a.test, "clean": a.clean, "hmm": a.hmm, "desk_motion_floors": floors}, open(os.path.join(a.out, "run_info.json"), "w"))
 
 

@@ -27,12 +27,15 @@ def main():
     ap.add_argument("--rois", default="rois.json")
     ap.add_argument("--out", default="results")
     ap.add_argument("--review", action="store_true", help="use the corroborated Review intervals")
+    ap.add_argument("--pose-only", action="store_true", help="render the no-motion ablation")
     a = ap.parse_args()
     tdir = Path(a.root) / a.take
     video = str(tdir / "video.mp4")
     rois = load_rois(a.rois)
     seats = rois["seats"]
     stem = a.take + ("_review" if a.review else "")
+    if a.pose_only:
+        stem += "_pose"
     with (Path(a.out) / f"{stem}_flags.csv").open(newline="") as fh:
         flags = list(csv.DictReader(fh))
     with np.load(Path(a.out) / f"{stem}_scores.npz") as scores:
@@ -68,7 +71,7 @@ def main():
             i += 1
             view = cv2.resize(frame, (width, height), interpolation=cv2.INTER_AREA)
             out = cv2.copyMakeBorder(view, 46, 86, 0, 0, cv2.BORDER_CONSTANT, value=navy)
-            put(out, f"CS-272   /   {a.take}     OFFLINE REVIEW", 24, 30, 500, .65, white)
+            put(out, f"CS-272   /   {stem}     OFFLINE REVIEW", 24, 30, 500, .65, white)
             put(out, "Staged session    /    Human review required", 552, 30, 500, .6, teal)
             put(out, f"{t:7.1f} s", 1110, 30, 150, .69, white)
             for s, roi in enumerate(seats, 1):

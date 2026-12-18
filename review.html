@@ -26,6 +26,10 @@ p{color:#445b67;font-size:14px}#error{color:#923b27}summary{cursor:pointer}@medi
 <div><video id="video" controls playsinline></video><div id="live" aria-live="off">Select the aligned video for this take.</div>
 <div id="stats" class="cards"></div><p id="note"></p></div>
 <aside><b id="total">Review queue</b><br>
+<select id="model" aria-label="Model" hidden>
+<option value="E-C_review">Review + motion</option><option value="E-C_review_pose">Review pose only</option>
+<option value="E-C">HMM + motion</option><option value="E-C_pose">HMM pose only</option>
+</select>
 <select id="mode" aria-label="Filter intervals"><option value="all">All intervals</option><option value="short">Exploratory filter</option></select>
 <div id="list"></div></aside>
 </section>
@@ -110,13 +114,20 @@ for(const id of ['alerts','truth'])get(id).onchange=async e=>{
   const file=e.target.files[0];if(!file)return;
   try{
     const rows=parseCSV(await file.text(),id==='truth');
-    if(id==='alerts')flags=rows;else events=rows;
+    if(id==='alerts'){flags=rows;get('model').hidden=true;get('mode').value='all'}else events=rows;
     get('error').textContent='';update();
   }catch(err){get('error').textContent=err.message}
 };
 player.onerror=()=>get('error').textContent='The browser could not decode this video. Use an H.264 copy of the aligned original.';
 player.ontimeupdate=player.onloadedmetadata=get('offset').oninput=tick;
 get('mode').onchange=update;
+if(data && data.alternatives){
+  get('model').hidden=false;
+  get('model').onchange=()=>{
+    flags=parseCSV(data.alternatives[get('model').value]);
+    get('mode').value='all'; update();
+  };
+}
 if(data){
   flags=parseCSV(data.flags);events=parseCSV(data.truth,true);get('offset').value=data.offset;
 }

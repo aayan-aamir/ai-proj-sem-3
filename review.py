@@ -68,6 +68,8 @@ def main():
     run("evaluate.py", "--root", inputs, "--out", out)
     clap = root / "E-C" / "clap.txt"
     payload = dict(flags=(out / "E-C_review_flags.csv").read_text(),
+                   alternatives={name: (out / (name + "_flags.csv")).read_text()
+                                 for name in ("E-C", "E-C_pose", "E-C_review", "E-C_review_pose")},
                    truth=(root / "E-C" / "gt_corrected.csv").read_text(encoding="utf-8-sig"),
                    offset=float(clap.read_text()) if clap.exists() else 0)
     html = (HERE / "review.html").read_text(encoding="utf-8")

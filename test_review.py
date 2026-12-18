@@ -83,3 +83,39 @@ class EvidenceTests(unittest.TestCase):
             self.assertEqual(review["E-B"]["flags"], "0")
             self.assertTrue((out / "E-C_review_annotated.mp4").stat().st_size > 0)
             self.assertTrue((out / "review.html").exists())
+
+    def test_cnn_checkpoints_and_extraction(self):
+        import importlib.util
+        if not all(importlib.util.find_spec(name) for name in ("torch", "sklearn")):
+            self.skipTest("Full CNN dependencies not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            here = Path(__file__).resolve().parent
+            rng = np.random.default_rng(42)
+            for take in ("C1", "C3"):
+                d = root / take
+                d.mkdir()
+                np.savez(d / "crops.npz", X=rng.integers(0, 256, (100, 64, 64), dtype=np.uint8),
+                         seat=np.zeros(100, int), y=np.repeat(np.arange(5), 20), t=np.arange(100)/5)
+            sentinel = root / "model.pt"
+            sentinel.write_bytes(b"original")
+            subprocess.run([sys.executable, str(here / "train_cnn.py"), "--root", tmp,
+                            "--train", "C1", "--test", "C3", "--epochs", "1", "--out", "cross"],
+                           check=True, cwd=tmp)
+            self.assertEqual(sentinel.read_bytes(), b"original")
+            self.assertTrue((root / "cross" / "model.pt").is_file())
+            d = root / "E-A"
+            d.mkdir()
+            (d / "clap.txt").write_text("0")
+            writer = cv2.VideoWriter(str(d / "video.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 5, (320, 180))
+            self.assertTrue(writer.isOpened())
+            for _ in range(4):
+                writer.write(rng.integers(0, 256, (180, 320, 3), dtype=np.uint8))
+            writer.release()
+            subprocess.run([sys.executable, str(here / "extract_features.py"), "--root", tmp, "--take", "E-A",
+                            "--model", "cross/model.pt", "--rois", str(here / "rois_A_loose.json"),
+                            "--output", "new/features.npz"], check=True, cwd=tmp)
+            self.assertFalse((d / "features.npz").exists())
+            with np.load(root / "new" / "features.npz") as f:
+                self.assertEqual(f["probs"].shape, (4, 2, 5))
+                np.testing.assert_allclose(f["probs"].sum(2), 1, atol=1e-5)
