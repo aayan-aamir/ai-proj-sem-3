@@ -1,0 +1,35 @@
+name: Record spoken exam prompts
+on:
+  push:
+    branches: [recording-prompts]
+    paths: ['build_prompts.py', '.github/workflows/prompts.yml']
+permissions:
+  contents: write
+jobs:
+  speech:
+    if: github.ref == 'refs/heads/recording-prompts'
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==2.2.6 imageio-ffmpeg==0.6.0
+      - run: python build_prompts.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Spoken-cues
+          path: audio/*.mp3
+      - name: Save MP3s on recording branch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f audio/E-D2.mp3 audio/E-E.mp3 audio/E-F.mp3
+          git commit -m "Save verified spoken prompts for two participants"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:refs/heads/recording-prompts
